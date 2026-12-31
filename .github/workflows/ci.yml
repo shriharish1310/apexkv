@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.cxx }} ${{ matrix.mode }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cxx: g++, mode: release }
+          - { cxx: clang++, mode: release }
+          - { cxx: g++, mode: asan }
+          - { cxx: g++, mode: tsan }
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -j4 all CXX=${{ matrix.cxx }} MODE=${{ matrix.mode }} WERROR=1
+      - run: make -j4 -k test CXX=${{ matrix.cxx }} MODE=${{ matrix.mode }} WERROR=1
+
+  windows:
+    name: windows release
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: mingw32-make -j4 all WERROR=1
+      - run: mingw32-make -j4 -k test WERROR=1
