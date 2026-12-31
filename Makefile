@@ -5,6 +5,7 @@
 
 MODE ?= release
 BUILD := build/$(MODE)
+OBJ := $(BUILD)/obj
 
 CXXFLAGS += -std=c++20 -g -Wall -Wextra -Wpedantic -Wshadow -Iinclude -Isrc -MMD -MP
 ifeq ($(MODE),release)
@@ -28,7 +29,7 @@ else
   LDFLAGS += -pthread
 endif
 
-LIB_OBJS := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/*.cpp))
+LIB_OBJS := $(patsubst %.cpp,$(OBJ)/%.o,$(wildcard src/*.cpp))
 TESTS := $(patsubst tests/%.cpp,%,$(wildcard tests/*_test.cpp))
 PROGRAMS := $(TESTS:%=$(BUILD)/%$(EXE)) $(BUILD)/apexkv$(EXE) $(BUILD)/bench$(EXE)
 
@@ -45,16 +46,16 @@ $(TESTS:%=run-%): run-%: $(BUILD)/%$(EXE)
 bench: $(BUILD)/bench$(EXE)
 	$<
 
-$(BUILD)/%_test$(EXE): $(BUILD)/tests/%_test.o $(LIB_OBJS)
+$(BUILD)/%_test$(EXE): $(OBJ)/tests/%_test.o $(LIB_OBJS)
 	$(CXX) $^ $(LDFLAGS) -o $@
 
-$(BUILD)/apexkv$(EXE): $(BUILD)/tools/apexkv_cli.o $(LIB_OBJS)
+$(BUILD)/apexkv$(EXE): $(OBJ)/tools/apexkv_cli.o $(LIB_OBJS)
 	$(CXX) $^ $(LDFLAGS) -o $@
 
-$(BUILD)/bench$(EXE): $(BUILD)/bench/bench.o $(LIB_OBJS)
+$(BUILD)/bench$(EXE): $(OBJ)/bench/bench.o $(LIB_OBJS)
 	$(CXX) $^ $(LDFLAGS) -o $@
 
-$(BUILD)/%.o: %.cpp
+$(OBJ)/%.o: %.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 

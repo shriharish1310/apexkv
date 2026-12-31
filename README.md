@@ -18,7 +18,7 @@ today is the storage engine that each replica will run on.
 
 ## Try it
 
-Needs GNU Make and a C++20 compiler (GCC 13+ or Clang 17+).
+Needs GNU Make and a C++20 compiler (GCC 13+ or Clang 18+).
 
 ```sh
 make -j
