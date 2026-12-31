@@ -72,7 +72,8 @@ the unwritten data, and the second call can then report success.
 
 - **No compaction.** Tables pile up, so reads slow down and overwritten data is
   never reclaimed.
-- **One lock.** Writes and flushes block readers, including during fsync.
+- **One lock.** Writes and flushes block readers, including during fsync. The
+  lock is fair, so constant reads cannot hold up a write forever.
 - **Strict recovery with `sync = false`.** A power failure can persist unsynced
   records out of order. That looks like damage in the middle of the log, so the
   open fails even though only unsynced writes were affected.

@@ -53,7 +53,7 @@ if (s.ok()) s = db->Get("user:1", &value);
 | `crash_test` | Copies the files at every step of a flush and recovers from each copy; cuts the log at every byte and expects exactly the complete batches back |
 | `model_test` | Random operations, restarts and crashes, compared against a `std::map` |
 | `wal_test`, `sstable_test` | Flips a bit in every byte in turn: damage may cause an error, never a wrong answer |
-| `concurrency_test` | Readers and writers racing with flushes |
+| `concurrency_test` | Readers and writers racing with flushes; busy readers must not hold up a writer |
 | `db_test`, `format_test` | The public API; encoding, CRC-32C and Bloom filter behavior |
 
 CI runs all of them on Linux with GCC and Clang, again under AddressSanitizer
@@ -71,11 +71,11 @@ are the median of three runs on a laptop: Core i5-13500HX, Windows 11, GCC 15.1,
 
 | Operation | ops/s | p50 | p99 |
 | --- | ---: | ---: | ---: |
-| Write, fsync each | 10,946 | 53.6 µs | 278.7 µs |
-| Write, no fsync | 166,268 | 3.0 µs | 14.1 µs |
-| Overwrite, no fsync | 178,622 | 3.2 µs | 12.1 µs |
-| Read, key exists | 66,537 | 12.5 µs | 43.3 µs |
-| Read, key missing | 322,793 | 1.1 µs | 25.9 µs |
+| Write, fsync each | 12,276 | 54.9 µs | 316.7 µs |
+| Write, no fsync | 149,292 | 3.9 µs | 16.5 µs |
+| Overwrite, no fsync | 155,271 | 3.8 µs | 15.0 µs |
+| Read, key exists | 57,760 | 14.5 µs | 52.4 µs |
+| Read, key missing | 291,571 | 1.2 µs | 30.0 µs |
 
 How to read these:
 
@@ -83,7 +83,7 @@ How to read these:
   engine and not the disk.
 - An fsync of about 50 µs is fast enough that the drive may be answering from
   its own cache.
-- The slowest unsynced writes took 36 to 57 ms. Those are the writes that
+- The slowest unsynced writes took 37 to 45 ms. Those are the writes that
   trigger a flush, which currently runs while everyone waits.
 
 ## Design

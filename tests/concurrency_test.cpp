@@ -1,6 +1,7 @@
 // Most useful under ThreadSanitizer: make test MODE=tsan
 
 #include <atomic>
+#include <chrono>
 #include <thread>
 
 #include "apexkv/db.h"
@@ -8,7 +9,7 @@
 
 using namespace apexkv;
 
-TEST(ReadersNeverSeeTimeGoBackwards) {
+TEST(ReadersNeverSeeTimeGoBackwardsOrStarveTheWriter) {
   test::TempDir dir;
   Options options;
   options.memtable_bytes = 20000;  // flush often while readers run
@@ -30,6 +31,7 @@ TEST(ReadersNeverSeeTimeGoBackwards) {
       }
     });
   }
+  const auto start = std::chrono::steady_clock::now();
   for (int i = 1; i <= 3000; ++i) {
     WriteBatch batch;
     batch.Put("counter", std::to_string(i));
@@ -37,6 +39,8 @@ TEST(ReadersNeverSeeTimeGoBackwards) {
     CHECK_OK(db->Write(batch, {.sync = false}));
   }
   done = true;
+  // Takes about a second. With a lock that favors readers it took minutes.
+  CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(60));
   for (auto& reader : readers) reader.join();
   CHECK(db->GetStats().sstables > 5);
 }

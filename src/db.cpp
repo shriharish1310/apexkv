@@ -6,6 +6,7 @@
 #include <system_error>
 
 #include "coding.h"
+#include "fair_shared_mutex.h"
 #include "file.h"
 #include "manifest.h"
 #include "memtable.h"
@@ -295,7 +296,7 @@ class DB::Impl {
   std::unique_ptr<FileLock> lock_;
 
   // Guards everything below. Readers share it; a write or flush excludes them.
-  mutable std::shared_mutex mutex_;
+  mutable FairSharedMutex mutex_;
   Manifest manifest_;
   std::vector<std::unique_ptr<SSTable>> sstables_;  // oldest first
   MemTable memtable_;
