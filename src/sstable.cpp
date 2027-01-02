@@ -120,31 +120,14 @@ Status SSTable::Get(std::string_view key, Entry* entry) const {
   if (key < smallest_key_ || key > largest_key()) return Status::NotFound();
   if (!BloomMayContain(filter_, key)) return Status::NotFound();
 
-  // The only block that can hold the key is the first whose last key is >= it.
-  auto handle = std::lower_bound(
-      index_.begin(), index_.end(), key,
-      [](const BlockHandle& h, std::string_view k) { return h.last_key < k; });
-  std::string block;
-  if (Status s = ReadBlock(handle->offset, handle->size, &block); !s.ok()) return s;
-
-  Decoder in(block);
-  while (!in.empty()) {
-    std::string_view entry_key, value;
-    uint64_t sequence;
-    uint8_t type;
-    if (!in.GetString(&entry_key) || !in.GetU64(&sequence) || !in.GetU8(&type) ||
-        !in.GetString(&value)) {
-      return Damaged("bad entry");
-    }
-    if (entry_key > key) break;
-    if (entry_key == key) {
-      entry->sequence = sequence;
-      entry->type = static_cast<EntryType>(type);
-      entry->value = value;
-      return Status::Ok();
-    }
-  }
-  return Status::NotFound();
+  Iterator it(this);
+  it.Seek(key);
+  if (!it.status().ok()) return it.status();
+  if (!it.Valid() || it.key() != key) return Status::NotFound();
+  entry->sequence = it.sequence();
+  entry->type = it.type();
+  entry->value = it.value();
+  return Status::Ok();
 }
 
 // Returns the block's contents with the checksum verified and removed.
@@ -162,6 +145,48 @@ Status SSTable::ReadBlock(uint64_t offset, uint64_t size, std::string* out) cons
 
 Status SSTable::Damaged(const char* what) const {
   return Status::Corruption(path_.string() + ": " + what);
+}
+
+void SSTable::Iterator::SeekToFirst() { StartAtBlock(0); }
+
+void SSTable::Iterator::Seek(std::string_view target) {
+  // The first block whose last key is >= target holds the entry, if there is one.
+  const auto& index = table_->index_;
+  auto handle = std::lower_bound(
+      index.begin(), index.end(), target,
+      [](const BlockHandle& h, std::string_view k) { return h.last_key < k; });
+  StartAtBlock(static_cast<size_t>(handle - index.begin()));
+  while (valid_ && key_ < target) Next();
+}
+
+void SSTable::Iterator::Next() {
+  if (rest_.empty()) {
+    if (next_block_ == table_->index_.size()) return Stop(Status::Ok());
+    const BlockHandle& handle = table_->index_[next_block_++];
+    if (Status s = table_->ReadBlock(handle.offset, handle.size, &block_); !s.ok()) {
+      return Stop(std::move(s));
+    }
+    rest_ = Decoder(block_);
+  }
+  uint8_t type;
+  if (!rest_.GetString(&key_) || !rest_.GetU64(&sequence_) || !rest_.GetU8(&type) ||
+      !rest_.GetString(&value_)) {
+    return Stop(table_->Damaged("bad entry"));
+  }
+  type_ = static_cast<EntryType>(type);
+  valid_ = true;
+}
+
+void SSTable::Iterator::StartAtBlock(size_t block) {
+  next_block_ = block;
+  rest_ = Decoder(std::string_view());
+  status_ = Status::Ok();
+  Next();
+}
+
+void SSTable::Iterator::Stop(Status status) {
+  valid_ = false;
+  status_ = std::move(status);
 }
 
 }  // namespace apexkv::internal

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "apexkv/status.h"
+#include "coding.h"
 #include "entry.h"
 #include "file.h"
 
@@ -46,6 +47,8 @@ class SSTableBuilder {
 
 class SSTable {
  public:
+  class Iterator;
+
   static Status Open(const fs::path& path, std::unique_ptr<SSTable>* out);
 
   // Returns NotFound if this table has no entry for the key. A tombstone is an
@@ -75,6 +78,49 @@ class SSTable {
   std::string filter_;
   std::string smallest_key_;
   uint64_t entry_count_ = 0;
+};
+
+// Walks a table in key order, tombstones included, holding one block in memory.
+// The table must outlive it. A new iterator is not valid until it is positioned.
+//
+//   for (it.SeekToFirst(); it.Valid(); it.Next()) ...
+//   if (!it.status().ok()) ...   // stopped by an error, not by the end
+class SSTable::Iterator {
+ public:
+  explicit Iterator(const SSTable* table) : table_(table) {}
+  // The views point into block_, so a copy would point into the original.
+  Iterator(const Iterator&) = delete;
+  Iterator& operator=(const Iterator&) = delete;
+
+  void SeekToFirst();
+  // Moves to the first entry whose key is >= `target`.
+  void Seek(std::string_view target);
+  // Requires Valid().
+  void Next();
+
+  bool Valid() const { return valid_; }
+  const Status& status() const { return status_; }
+
+  // These require Valid(). The views last until the iterator moves.
+  std::string_view key() const { return key_; }
+  std::string_view value() const { return value_; }
+  uint64_t sequence() const { return sequence_; }
+  EntryType type() const { return type_; }
+
+ private:
+  void StartAtBlock(size_t block);
+  void Stop(Status status);
+
+  const SSTable* table_;
+  size_t next_block_ = 0;
+  std::string block_;
+  Decoder rest_{std::string_view()};  // the part of block_ after the current entry
+  bool valid_ = false;
+  Status status_;
+  std::string_view key_;
+  std::string_view value_;
+  uint64_t sequence_ = 0;
+  EntryType type_ = EntryType::kPut;
 };
 
 }  // namespace apexkv::internal

@@ -36,6 +36,11 @@ void WriteTable(const fs::path& path, const std::map<std::string, Entry>& entrie
   CHECK_OK(file->Close());
 }
 
+bool Matches(const SSTable::Iterator& it, const std::string& key, const Entry& entry) {
+  return it.key() == key && it.sequence() == entry.sequence && it.type() == entry.type &&
+         it.value() == entry.value;
+}
+
 }  // namespace
 
 TEST(FindsEveryEntryAndNothingElse) {
@@ -57,6 +62,84 @@ TEST(FindsEveryEntryAndNothingElse) {
   for (int i = 0; i < 1000; ++i) CHECK(table->Get(Key(2 * i + 1), &found).IsNotFound());
   CHECK(table->Get("", &found).IsNotFound());
   CHECK(table->Get("zzz", &found).IsNotFound());
+}
+
+TEST(IteratorVisitsEveryEntryInOrder) {
+  test::TempDir dir;
+  const auto entries = SampleEntries(1000);
+  WriteTable(dir / "t", entries);
+  std::unique_ptr<SSTable> table;
+  CHECK_OK(SSTable::Open(dir / "t", &table));
+
+  SSTable::Iterator it(table.get());
+  CHECK(!it.Valid());
+  for (int pass = 0; pass < 2; ++pass) {  // the second pass restarts a finished iterator
+    it.SeekToFirst();
+    for (const auto& [key, entry] : entries) {
+      CHECK(it.Valid());
+      CHECK(Matches(it, key, entry));
+      it.Next();
+    }
+    CHECK(!it.Valid());
+    CHECK_OK(it.status());
+  }
+}
+
+// Seeks to every key and every gap, which covers both sides of every block
+// boundary, and then steps once to check that the walk goes on from there.
+TEST(IteratorSeeksToTheFirstKeyAtOrAfterTheTarget) {
+  test::TempDir dir;
+  const auto entries = SampleEntries(1000);
+  WriteTable(dir / "t", entries);
+  std::unique_ptr<SSTable> table;
+  CHECK_OK(SSTable::Open(dir / "t", &table));
+
+  std::vector<std::string> targets = {"", "zzz"};
+  for (int i = 0; i < 2000; ++i) targets.push_back(Key(i));
+  SSTable::Iterator it(table.get());
+  for (const std::string& target : targets) {
+    it.Seek(target);
+    auto expected = entries.lower_bound(target);
+    for (int step = 0; step < 2 && expected != entries.end(); ++step, ++expected) {
+      CHECK(it.Valid());
+      CHECK(Matches(it, expected->first, expected->second));
+      it.Next();
+    }
+    if (expected == entries.end()) CHECK(!it.Valid());
+    CHECK_OK(it.status());
+  }
+}
+
+// A damaged block must end the walk with an error. Skipping the block, or
+// stopping as if the table ended there, would lose entries without a word.
+TEST(IteratorStopsAtADamagedBlock) {
+  test::TempDir dir;
+  const auto entries = SampleEntries(1000);
+  WriteTable(dir / "t", entries);
+  std::string data = test::ReadAll(dir / "t");
+  data[data.size() / 2] = static_cast<char>(data[data.size() / 2] ^ 0x01);
+  test::WriteAll(dir / "t", data);
+  std::unique_ptr<SSTable> table;
+  CHECK_OK(SSTable::Open(dir / "t", &table));
+
+  SSTable::Iterator it(table.get());
+  auto expected = entries.begin();
+  for (it.SeekToFirst(); it.Valid(); it.Next(), ++expected) {
+    CHECK(expected != entries.end());
+    CHECK(Matches(it, expected->first, expected->second));
+  }
+  CHECK(it.status().IsCorruption());
+  CHECK(expected != entries.begin() && expected != entries.end());
+
+  it.Seek(expected->first);
+  CHECK(!it.Valid() && it.status().IsCorruption());
+  // The blocks on either side can still be read, and the old error is cleared.
+  for (const std::string& key : {table->smallest_key(), table->largest_key()}) {
+    it.Seek(key);
+    CHECK(it.Valid());
+    CHECK_OK(it.status());
+    CHECK(Matches(it, key, entries.at(key)));
+  }
 }
 
 TEST(EntryLargerThanABlock) {
@@ -116,6 +199,14 @@ TEST(DamagedBytesNeverProduceAWrongAnswer) {
       }
     }
     CHECK(detected);
+
+    SSTable::Iterator it(table.get());
+    auto expected = entries.begin();
+    for (it.SeekToFirst(); it.Valid(); it.Next(), ++expected) {
+      CHECK(expected != entries.end());
+      CHECK(Matches(it, expected->first, expected->second));
+    }
+    CHECK(it.status().IsCorruption());
   }
 }
 

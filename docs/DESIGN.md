@@ -30,6 +30,17 @@ first entry found is the current one. A deletion is stored as a tombstone, which
 ends the search with "not found". Each table is skipped if the key is outside
 its range or its Bloom filter rules the key out; otherwise one block is read.
 
+Inside a table, an iterator does the reading. To seek, it binary-searches the
+index for the first block whose last key is not before the target, then scans
+that block. From there it can step forward through the rest of the table,
+holding one block in memory at a time. A lookup is a seek followed by a
+comparison. Stepping through a table is not used by the database yet; range
+scans and compaction will be built on it.
+
+Reaching the end and hitting a damaged block both leave the iterator with no
+current entry, so the caller must check its status to tell them apart. It never
+steps over a damaged block, since that would hide the entries inside.
+
 ## Flush
 
 1. Write the new SSTable and fsync it.

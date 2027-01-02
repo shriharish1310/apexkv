@@ -7,10 +7,10 @@ and after it, on the same machine.
 ## Done
 
 - [x] Storage engine: log, memtable, SSTables, Bloom filters, flush, recovery (2026-12-31)
+- [x] SSTable iterator: walk one table in key order, and seek to a key (2027-01-02)
 
 ## 1. A complete storage engine
 
-- [ ] SSTable iterator: walk one table in key order, and seek to a key
 - [ ] Merging iterator over the memtable and all tables, newest entry wins
 - [ ] `DB::Scan(start, end, limit)`, added to the model test
 - [ ] Full compaction: merge all tables into one, with crash points at each step
